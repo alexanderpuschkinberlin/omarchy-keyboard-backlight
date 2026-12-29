@@ -10,16 +10,28 @@ Panel {
   property var hostWidget: null
   property int selectedIndex: 0
   property bool cursorActive: false
+  property bool autoPrompt: false
   readonly property var modes: [
-    { label: "Off", icon: "󰹐", mode: "off", value: 0 },
+    { label: "Off", icon: "󰹐", mode: "off", value: 0 }
+  ].concat(hasAuto ? [{ label: "Auto", icon: "󰃡", mode: "auto", value: 3 }] : [], [
     { label: "Low", icon: "󰌶", mode: "low", value: 1 },
     { label: "High", icon: "󰛨", mode: "high", value: hostWidget ? hostWidget.maximum : 2 }
-  ]
+  ])
+  readonly property bool hasAuto: hostWidget ? hostWidget.hasAuto : false
+  // Keep the cursor on the same button when Auto is added before it.
+  onHasAutoChanged: if (hasAuto && cursorActive && selectedIndex > 0) selectedIndex++
   readonly property int currentLevel: hostWidget ? hostWidget.level : 0
-  readonly property string currentLabel: currentLevel <= 0 ? "Off" : (hostWidget && currentLevel >= hostWidget.maximum ? "High" : "Low")
+  readonly property string currentLabel: currentLevel <= 0 ? "Off" : hostWidget && hostWidget.autoMode ? "Auto" : (hostWidget && currentLevel >= hostWidget.maximum ? "High" : "Low")
+  readonly property int currentIndex: modes.findIndex(function(m) { return m.label === currentLabel })
+  onCurrentIndexChanged: if (!cursorActive && currentIndex >= 0) selectedIndex = currentIndex
+  function pressesTo(index) { return (index - currentIndex + modes.length) % modes.length }
 
   function select(delta) { selectedIndex = (selectedIndex + delta + modes.length) % modes.length }
   function activate(index) {
+    if (!modes[index]) return
+    // The driver can't select Auto, so its button only explains how to.
+    autoPrompt = modes[index].mode === "auto"
+    if (autoPrompt) return
     selectedIndex = index
     if (hostWidget) hostWidget.setMode(modes[index].mode)
   }
@@ -36,8 +48,9 @@ Panel {
   onOpenedChanged: {
     if (opened) {
       if (hostWidget) hostWidget.refresh()
-      selectedIndex = currentLevel <= 0 ? 0 : (hostWidget && currentLevel >= hostWidget.maximum ? 2 : 1)
+      selectedIndex = currentIndex
       cursorActive = false
+      autoPrompt = false
     }
   }
 
@@ -55,7 +68,7 @@ Panel {
       id: keyCatcher
       anchors.fill: parent
       onMoveRequested: function(dx, dy) { root.cursorActive = true; root.select(dx !== 0 ? dx : dy) }
-      onActivateRequested: root.activate(root.selectedIndex)
+      onActivateRequested: if (root.cursorActive) root.activate(root.selectedIndex)
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
@@ -70,7 +83,7 @@ Panel {
           width: parent.width
           spacing: Style.space(12)
           Text {
-            text: root.currentLevel <= 0 ? "󰹐" : (root.hostWidget && root.currentLevel >= root.hostWidget.maximum ? "󰛨" : "󰌶")
+            text: root.hostWidget ? root.hostWidget.levelIcon : "󰹐"
             color: root.bar.foreground
             font.family: root.bar.fontFamily
             font.pixelSize: Style.font.display
@@ -101,7 +114,7 @@ Panel {
           id: modeRow
           width: parent.width
           spacing: Style.space(6)
-          readonly property real cellWidth: (width - spacing * 2) / 3
+          readonly property real cellWidth: (width - spacing * (root.modes.length - 1)) / root.modes.length
           Repeater {
             model: root.modes
             Button {
@@ -125,6 +138,42 @@ Panel {
               }
             }
           }
+        }
+
+        // Fn+Space presses from the current mode; the buttons are in its order.
+        Row {
+          visible: root.hasAuto
+          width: parent.width
+          spacing: modeRow.spacing
+          Repeater {
+            model: root.modes
+            Text {
+              required property int index
+              readonly property int presses: root.pressesTo(index)
+              width: modeRow.cellWidth
+              horizontalAlignment: Text.AlignHCenter
+              text: presses === 0 ? "now" : presses === 1 ? "1 press" : presses + " presses"
+              color: Qt.darker(root.bar.foreground, 1.4)
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+          }
+        }
+
+        Text {
+          visible: root.hasAuto
+          width: parent.width
+          wrapMode: Text.WordWrap
+          readonly property int presses: root.pressesTo(1)
+          text: root.autoPrompt
+            ? (presses === 0 ? "Auto is on. If you leave it, only Fn+Space can bring it back,"
+                : "To turn on Auto, press Fn+Space " + (presses === 1 ? "once" : presses + " times") + ". It can't be turned on from here,")
+              + " because the ThinkPad driver in Linux 7.4 and older can only set Off, Low and High."
+            : "Fn+Space order: Off → Auto → Low → High. Only Fn+Space can turn on Auto."
+            + (root.hostWidget && root.hostWidget.scheduleEnabled ? " The schedule still switches to Low or Off at its set times." : "")
+          color: root.autoPrompt ? root.bar.foreground : Qt.darker(root.bar.foreground, 1.4)
+          font.family: root.bar.fontFamily
+          font.pixelSize: Style.font.caption
         }
 
         PanelSeparator { foreground: root.bar.foreground }

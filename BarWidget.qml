@@ -12,7 +12,12 @@ BarWidget {
   property int maximum: 2
   property string deviceName: ""
   property string lastSchedulePeriod: ""
-  readonly property string levelIcon: level <= 0 ? "󰹐" : (level >= maximum ? "󰛨" : "󰌶")
+  readonly property bool autoMode: deviceName.indexOf("tpacpi::") === 0 && level === 3
+  // Kernels don't say which ThinkPads have Auto, so remember having seen it.
+  property bool hasAuto: false
+  onAutoModeChanged: if (autoMode) { rememberAuto(); broadcast("rememberAuto") }
+  function rememberAuto() { hasAuto = true }
+  readonly property string levelIcon: level <= 0 ? "󰹐" : (autoMode ? "󰃡" : (level >= maximum ? "󰛨" : "󰌶"))
   readonly property bool scheduleEnabled: setting("scheduleEnabled", false) === true
   readonly property int nightStartHour: Number(setting("nightStartHour", 20))
   readonly property int dayStartHour: Number(setting("dayStartHour", 7))
@@ -30,7 +35,7 @@ BarWidget {
   }
 
   function cycle() {
-    if (level <= 0) setMode("low")
+    if (level <= 0 || autoMode) setMode("low")
     else if (level >= maximum) setMode("off")
     else setMode("high")
   }
@@ -95,7 +100,12 @@ BarWidget {
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
-  onBarChanged: injectPanel()
+  onBarChanged: {
+    injectPanel()
+    // A monitor plugged in later learns from the others that there is an Auto.
+    if (bar && typeof bar.moduleWidgets === "function"
+        && bar.moduleWidgets(moduleName).some(function(w) { return w && w.hasAuto === true })) hasAuto = true
+  }
   onScheduleEnabledChanged: if (!scheduleEnabled) lastSchedulePeriod = ""
   Component.onCompleted: {
     refresh()
@@ -110,7 +120,7 @@ BarWidget {
     onLoaded: { root.injectPanel(); Qt.callLater(root.injectPanel) }
   }
 
-  Timer { interval: 5000; running: true; repeat: true; onTriggered: root.refresh() }
+  Timer { interval: root.opened && root.hasAuto ? 500 : 5000; running: true; repeat: true; onTriggered: root.refresh() }
   Timer { interval: 30000; running: true; repeat: true; onTriggered: root.applySchedule(false) }
   Timer { id: scheduleDelay; interval: 1000; repeat: false; onTriggered: root.applySchedule(true) }
 
