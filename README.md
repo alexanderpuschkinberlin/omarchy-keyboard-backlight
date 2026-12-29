@@ -18,7 +18,7 @@ The schedule can be enabled directly in the plugin panel. Both transition times 
 
 ## Features
 
-- State-aware bulb icon in the bar: off, low, or high.
+- State-aware bulb icon in the bar: off, low, or high, plus auto on newer ThinkPads (selected with Fn+Space).
 - Left-click opens a native keyboard-friendly panel.
 - Right-click cycles through all brightness levels.
 - Optional automatic schedule: low at night, off during the day.

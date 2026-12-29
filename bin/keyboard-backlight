@@ -14,11 +14,19 @@ if [[ -z $device ]]; then
   exit 1
 fi
 
-current=$(brightnessctl -d "$device" get)
-maximum=$(brightnessctl -d "$device" max)
+# This runs every few seconds, so read the files without starting a process.
+sysfs=/sys/class/leds/$device
+read -r maximum <"$sysfs/max_brightness"
 
 case ${1:-status} in
   status)
+    # Newer ThinkPads have a firmware Auto mode, level 3. Kernels with
+    # 7f87a9cf83b3 report it as 0 in sysfs, but still as 3 here.
+    current=
+    if [[ $device == tpacpi::* ]]; then
+      read -r _ current 2>/dev/null </proc/acpi/ibm/kbdlight || true
+    fi
+    [[ $current == [0-3] ]] || read -r current <"$sysfs/brightness"
     printf '%s %s %s\n' "$current" "$maximum" "$device"
     ;;
   set)
